@@ -151,6 +151,8 @@ function App() {
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [expandedPriceProductId, setExpandedPriceProductId] = useState<string | null>(null);
   const [catalogProducts, setCatalogProducts] = useState<CatalogProduct[]>([]);
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogPagination, setCatalogPagination] = useState({ page: 1, pageSize: 20, total: 0, totalPages: 0 });
   const [catalogCategories, setCatalogCategories] = useState<CatalogCategory[]>([]);
   const [categoryName, setCategoryName] = useState("");
   const [creatingCategory, setCreatingCategory] = useState(false);
@@ -326,18 +328,29 @@ function App() {
     }
   }
 
+  function catalogProductsUrl(page = catalogPage) {
+    const params = new URLSearchParams();
+    if (catalogQuery.trim()) params.set("q", catalogQuery.trim());
+    if (categoryFilter !== "ALL") params.set("categoryId", categoryFilter);
+    params.set("page", String(page));
+    params.set("pageSize", "20");
+    return `/catalog/products?${params.toString()}`;
+  }
+
   useEffect(() => {
     if (!token || activeView !== "catalog") return;
     let cancelled = false;
     setCatalogLoading(true);
     setCatalogError("");
     Promise.all([
-      apiRequest<{ products: CatalogProduct[] }>(`/catalog/products?q=${encodeURIComponent(catalogQuery)}`, token),
+      apiRequest<{ products: CatalogProduct[]; pagination: typeof catalogPagination }>(catalogProductsUrl(), token),
       apiRequest<{ categories: CatalogCategory[] }>("/catalog/categories", token),
       apiRequest<{ supermarkets: Supermarket[] }>("/catalog/supermarkets", token)
     ]).then(([productData, categoryData, supermarketData]) => {
       if (cancelled) return;
       setCatalogProducts(productData.products);
+      setCatalogPagination(productData.pagination);
+      if (productData.pagination.page !== catalogPage) setCatalogPage(productData.pagination.page);
       setCatalogCategories(categoryData.categories);
       setSupermarkets(supermarketData.supermarkets);
       setPriceSupermarketId((current) => current || supermarketData.supermarkets[0]?.id || "");
@@ -347,14 +360,14 @@ function App() {
       if (!cancelled) setCatalogLoading(false);
     });
     return () => { cancelled = true; };
-  }, [token, activeView, catalogQuery]);
+  }, [token, activeView, catalogQuery, categoryFilter, catalogPage]);
 
   async function saveCatalogProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!token) return; setCreatingProduct(true); setCatalogError("");
     try { const body=JSON.stringify({name:productName,brand:productBrand||null,barcode:productBarcode||null,description:productDescription||null,categoryId:productCategoryId||null,unit:productUnit||null,quantity:productQuantity===""?null:Number(productQuantity)});
       if(editingEntity?.type==="product") await apiRequest(`/catalog/products/${editingEntity.id}`,token,{method:"PATCH",body}); else await apiRequest("/catalog/products",token,{method:"POST",body});
       setProductName("");setProductBrand("");setProductBarcode("");setProductDescription("");setProductCategoryId("");setProductUnit("");setProductQuantity("");setEditingEntity(null);
-      const data=await apiRequest<{products:CatalogProduct[]}>(`/catalog/products?q=${encodeURIComponent(catalogQuery)}`,token);setCatalogProducts(data.products);
+      const data=await apiRequest<{products:CatalogProduct[];pagination:typeof catalogPagination}>(catalogProductsUrl(),token);setCatalogProducts(data.products);setCatalogPagination(data.pagination);
     } catch(e){setCatalogError(e instanceof Error?e.message:"Unable to save the product.");}finally{setCreatingProduct(false);}
   }
 
@@ -463,8 +476,8 @@ function App() {
     if (!window.confirm(`Delete product "${product.name}"? Products used in lists or price history cannot be deleted.`)) return;
     try {
       await apiRequest(`/catalog/products/${product.id}`, token, { method: "DELETE" });
-      const data = await apiRequest<{ products: CatalogProduct[] }>(`/catalog/products?q=${encodeURIComponent(catalogQuery)}`, token);
-      setCatalogProducts(data.products);
+      const data = await apiRequest<{ products: CatalogProduct[]; pagination: typeof catalogPagination }>(catalogProductsUrl(), token);
+      setCatalogProducts(data.products); setCatalogPagination(data.pagination);
     } catch (requestError) {
       setCatalogError(requestError instanceof Error ? requestError.message : "Unable to delete this product.");
     }
@@ -491,7 +504,7 @@ function App() {
     try {if(editingEntity?.type==="price") await apiRequest(`/catalog/prices/${editingEntity.id}`,token,{method:"PATCH",body:JSON.stringify({price:Number(priceValue),currency:priceCurrency,supermarketId:priceSupermarketId})});
       else await apiRequest(`/catalog/products/${priceProductId}/prices`,token,{method:"POST",body:JSON.stringify({supermarketId:priceSupermarketId,price:Number(priceValue),currency:priceCurrency,source:"manual-entry"})});
       setPriceProductId(null);setPriceValue("");setPriceCurrency("COP");setEditingEntity(null);
-      const data=await apiRequest<{products:CatalogProduct[]}>(`/catalog/products?q=${encodeURIComponent(catalogQuery)}`,token);setCatalogProducts(data.products);
+      const data=await apiRequest<{products:CatalogProduct[];pagination:typeof catalogPagination}>(catalogProductsUrl(),token);setCatalogProducts(data.products);setCatalogPagination(data.pagination);
     }catch(e){setCatalogError(e instanceof Error?e.message:"Unable to save this price.");}finally{setSavingPrice(false);}
   }
 
@@ -515,7 +528,7 @@ function App() {
     ? selectedListId ?? ""
     : activeLists[0]?.id ?? "";
   const selectedList = lists.find((list) => list.id === selectedListId) ?? null;
-  const visibleCatalogProducts = catalogProducts.filter((product) => categoryFilter === "ALL" || product.category?.id === categoryFilter);
+  const visibleCatalogProducts = catalogProducts;
 
   if (checkingSession) {
     return <main className="auth-page"><div className="loading-card">Loading your shopping space…</div></main>;
@@ -606,7 +619,7 @@ function App() {
             </div>
           </section>
           <div className="catalog-tools">
-            <form className="catalog-search" onSubmit={(event) => event.preventDefault()}><input value={catalogQuery} onChange={(event) => setCatalogQuery(event.target.value)} placeholder="Search by product, brand or barcode…" /><span>⌕</span></form>
+            <form className="catalog-search" onSubmit={(event) => event.preventDefault()}><input value={catalogQuery} onChange={(event) => { setCatalogQuery(event.target.value); setCatalogPage(1); }} placeholder="Search by product, brand or barcode…" /><span>⌕</span></form>
             <form className="catalog-create-form" onSubmit={saveCatalogProduct}>
               <div className="catalog-form-title"><span className="preview-kicker">ADD TO CATALOGUE</span><strong>{editingEntity?.type === "product" ? "Edit product" : "New product"}</strong></div>
               <input value={productName} onChange={(event) => setProductName(event.target.value)} placeholder="Product name" maxLength={150} required />
@@ -632,9 +645,9 @@ function App() {
             </section>
           </div>
           <div className="catalog-results-toolbar">
-            <div className="catalog-results-heading"><h3>Products</h3><span>{visibleCatalogProducts.length} shown · {catalogProducts.length} total</span></div>
+            <div className="catalog-results-heading"><h3>Products</h3><span>{catalogPagination.total === 0 ? "0 products" : `Showing ${(catalogPagination.page - 1) * catalogPagination.pageSize + 1}–${Math.min(catalogPagination.page * catalogPagination.pageSize, catalogPagination.total)} of ${catalogPagination.total}`}</span></div>
             <label className="category-filter"><span>Add products to</span><select value={catalogTargetListId} onChange={(event) => setSelectedListId(event.target.value)} disabled={activeLists.length === 0}><option value="">Choose an active list</option>{activeLists.map((list) => <option key={list.id} value={list.id}>{list.name}</option>)}</select></label>
-            <label className="category-filter"><span>Filter by category</span><select value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setExpandedPriceProductId(null); }}><option value="ALL">All categories</option>{catalogCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+            <label className="category-filter"><span>Filter by category</span><select value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setCatalogPage(1); setExpandedPriceProductId(null); }}><option value="ALL">All categories</option>{catalogCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
           </div>
           {activeLists.length === 0 && <p className="catalog-form-hint">Create or restore an active shopping list before adding catalogue products.</p>}
           {catalogLoading ? <div className="empty-dashboard">Loading catalogue…</div> : visibleCatalogProducts.length ? <div className="product-directory">{visibleCatalogProducts.map((product) => <article className={expandedPriceProductId === product.id ? "product-row expanded" : "product-row"} key={product.id}>
@@ -649,6 +662,13 @@ function App() {
               {priceProductId === product.id && <form className="record-price-form" onSubmit={savePrice}><strong>{editingEntity?.type === "price" ? "Edit price" : "Record price at " + product.name}</strong><div className="record-price-fields"><select aria-label="Supermarket" value={priceSupermarketId} onChange={(event) => setPriceSupermarketId(event.target.value)} required><option value="">Choose supermarket</option>{supermarkets.map((supermarket) => <option key={supermarket.id} value={supermarket.id}>{supermarket.name}{supermarket.chain ? ` · ${supermarket.chain}` : ""}</option>)}</select><input type="number" min="0" max="99999999.99" step="0.01" value={priceValue} onChange={(event) => setPriceValue(event.target.value)} placeholder="Price amount" required /><select aria-label="Price currency" value={priceCurrency} onChange={(event) => setPriceCurrency(event.target.value)}><option value="COP">COP $</option><option value="EUR">EUR €</option><option value="USD">USD $</option><option value="GBP">GBP £</option><option value="CHF">CHF</option><option value="CAD">CAD $</option><option value="AUD">AUD $</option></select><button className="primary-action compact-action" type="submit" disabled={savingPrice || !priceSupermarketId || priceValue === ""}>{savingPrice ? "Saving…" : editingEntity?.type === "price" ? "Save changes" : "Save price"}</button>{editingEntity?.type === "price" && <button type="button" className="secondary-action compact-action" onClick={() => {setEditingEntity(null);setPriceProductId(null);setPriceValue("");setPriceCurrency("COP");}}>Cancel</button>}</div></form>}
             </div>}
           </article>)}</div> : <div className="empty-dashboard"><div className="empty-illustration">⌕</div><h2>{catalogProducts.length ? "No products in this category" : "No products found"}</h2><p>{catalogProducts.length ? "Choose another category or select All categories." : "Add your first product using the form above, or try another search."}</p></div>}
+          {catalogPagination.totalPages > 1 && <nav className="catalog-pagination" aria-label="Product catalogue pages">
+            <button className="secondary-action" type="button" onClick={() => setCatalogPage(1)} disabled={catalogPage === 1 || catalogLoading}>First</button>
+            <button className="secondary-action" type="button" onClick={() => setCatalogPage((page) => Math.max(1, page - 1))} disabled={catalogPage === 1 || catalogLoading}>Previous</button>
+            <span>Page {catalogPagination.page} of {catalogPagination.totalPages}</span>
+            <button className="secondary-action" type="button" onClick={() => setCatalogPage((page) => Math.min(catalogPagination.totalPages, page + 1))} disabled={catalogPage >= catalogPagination.totalPages || catalogLoading}>Next</button>
+            <button className="secondary-action" type="button" onClick={() => setCatalogPage(catalogPagination.totalPages)} disabled={catalogPage >= catalogPagination.totalPages || catalogLoading}>Last</button>
+          </nav>}
         </section>}
         <footer className="app-footer"><span>ShoppingMarket</span><span>Shared lists for better everyday shopping.</span></footer>
       </main>
