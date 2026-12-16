@@ -185,3 +185,9 @@ h1{max-width:570px;margin:20px 0 18px;font-family:Manrope,sans-serif;font-size:c
  .record-price-fields .primary-action,.record-price-fields .secondary-action{width:100%}
  .supermarket-create-fields .catalog-form-row{flex-direction:column}
 }
+
+
+.catalog-pagination{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:18px 0 6px}
+.catalog-pagination>span{padding:0 8px;color:#687663;font-size:11px;font-weight:700;white-space:nowrap}
+.catalog-pagination button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:480px){.catalog-pagination{gap:5px}.catalog-pagination button{padding:0 8px;font-size:9px}}
