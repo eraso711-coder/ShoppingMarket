@@ -492,8 +492,8 @@ function App() {
     if (!window.confirm(`Delete the ${observation.price} ${observation.currency} price at ${observation.supermarket.name}?`)) return;
     try {
       await apiRequest(`/catalog/prices/${observation.id}`, token, { method: "DELETE" });
-      const data = await apiRequest<{ products: CatalogProduct[] }>(`/catalog/products?q=${encodeURIComponent(catalogQuery)}`, token);
-      setCatalogProducts(data.products);
+      const data = await apiRequest<{ products: CatalogProduct[]; pagination: typeof catalogPagination }>(catalogProductsUrl(), token);
+      setCatalogProducts(data.products); setCatalogPagination(data.pagination);
     } catch (requestError) {
       setCatalogError(requestError instanceof Error ? requestError.message : "Unable to delete this price.");
     }
