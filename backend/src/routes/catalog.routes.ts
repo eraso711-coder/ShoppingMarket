@@ -170,20 +170,30 @@ router.get("/products", async (request, response, next) => {
   try {
     const q = typeof request.query.q === "string" ? request.query.q.trim().slice(0, 100) : "";
     const categoryId = typeof request.query.categoryId === "string" ? request.query.categoryId : undefined;
-    const limitValue = Number(request.query.limit ?? 100);
-    const limit = Number.isInteger(limitValue) ? Math.min(Math.max(limitValue, 1), 100) : 100;
+    const requestedPage = Number(request.query.page ?? 1);
+    const pageSizeValue = Number(request.query.pageSize ?? 20);
+    const pageSize = Number.isInteger(pageSizeValue) ? Math.min(Math.max(pageSizeValue, 1), 100) : 20;
+    if (!Number.isInteger(requestedPage) || requestedPage < 1) {
+      response.status(400).json({ error: "Page must be a positive whole number." });
+      return;
+    }
+    const where: Prisma.ProductWhereInput = {
+      ...(q ? {
+        OR: [
+          { name: { contains: q, mode: "insensitive" } },
+          { brand: { contains: q, mode: "insensitive" } },
+          { barcode: { contains: q } }
+        ]
+      } : {}),
+      ...(categoryId ? { categoryId } : {})
+    };
+    const total = await prisma.product.count({ where });
+    const totalPages = Math.ceil(total / pageSize);
+    const page = Math.min(requestedPage, Math.max(totalPages, 1));
     const products = await prisma.product.findMany({
-      where: {
-        ...(q ? {
-          OR: [
-            { name: { contains: q, mode: "insensitive" } },
-            { brand: { contains: q, mode: "insensitive" } },
-            { barcode: { contains: q } }
-          ]
-        } : {}),
-        ...(categoryId ? { categoryId } : {})
-      },
-      take: limit,
+      where,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
       orderBy: [{ name: "asc" }, { brand: "asc" }],
       include: {
         category: { select: { id: true, name: true } },
@@ -206,7 +216,8 @@ router.get("/products", async (request, response, next) => {
       products: products.map((product) => ({
         ...product,
         priceObservations: latestPrices.filter((observation) => observation.productId === product.id)
-      }))
+      })),
+      pagination: { page, pageSize, total, totalPages }
     });
   } catch (error) {
     next(error);
