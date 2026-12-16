@@ -170,8 +170,8 @@ router.get("/products", async (request, response, next) => {
   try {
     const q = typeof request.query.q === "string" ? request.query.q.trim().slice(0, 100) : "";
     const categoryId = typeof request.query.categoryId === "string" ? request.query.categoryId : undefined;
-    const limitValue = Number(request.query.limit ?? 30);
-    const limit = Number.isInteger(limitValue) ? Math.min(Math.max(limitValue, 1), 100) : 30;
+    const limitValue = Number(request.query.limit ?? 100);
+    const limit = Number.isInteger(limitValue) ? Math.min(Math.max(limitValue, 1), 100) : 100;
     const products = await prisma.product.findMany({
       where: {
         ...(q ? {
